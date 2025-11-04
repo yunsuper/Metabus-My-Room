@@ -21,6 +21,11 @@ io.on("connection", (socket) => {
         socket.broadcast.emit("playerMoved", players[socket.id]);
     });
 
+    // ✅ 추가: 채팅 메시지 처리
+    socket.on("chatMessage", (data) => {
+        io.emit("chatMessage", data.message);
+    });
+
     socket.on("disconnect", () => {
         delete players[socket.id];
         io.emit("disconnectPlayer", socket.id);

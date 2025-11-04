@@ -6,9 +6,45 @@
 <style>
   body { margin: 0; padding: 0; }
   canvas { image-rendering: pixelated; }
+
+  #chatBubble {
+    position: absolute;
+    background: white;
+    border: 2px solid black;
+    border-radius: 12px;
+    padding: 6px 12px;
+    white-space: nowrap;
+    pointer-events: none;
+    font-family: "Noto Sans KR", sans-serif;
+    font-size: 16px;
+    display: none;
+  }
+
+  #chatInput {
+    position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
+    width:60%; padding:8px 12px; font-size:16px;
+    border-radius:8px; border:1px solid #aaa;
+  }
 </style>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400&display=swap" rel="stylesheet">
 </head>
 <body>
+<input id="chatInput" type="text" placeholder="채팅 입력">
+<div id="chatBubble"
+style="
+       position:absolute;
+       display:none;
+       padding:6px 10px;
+       background:#ffffff;
+       border:2px solid #000000;
+       border-radius:10px;
+       font-size:16px;
+       font-family:'Noto Sans KR', sans-serif;
+       pointer-events:none;
+       white-space:nowrap;
+       transform:translate(-50%, -100%);
+     ">
+     </div>
 
 <script src="https://cdn.jsdelivr.net/npm/phaser@3.70.0/dist/phaser.js"></script>
 <script type="module">
@@ -25,6 +61,7 @@ const config = {
 };
 
 let player, cursors, wasd;
+let chatActive = false; 
 
 new Phaser.Game(config);
 
@@ -37,6 +74,47 @@ function preload() {
 }
 
 function create() {
+  // ✅ 채팅 입력 이벤트
+  const chatInput = document.getElementById("chatInput");
+  chatInput.addEventListener("focus", () => chatActive = true);
+  chatInput.addEventListener("blur", () => chatActive = false);
+
+  let isComposing = false;
+
+chatInput.addEventListener("compositionstart", () => {
+  isComposing = true;
+});
+
+chatInput.addEventListener("compositionend", () => {
+  isComposing = false;
+});
+
+chatInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !isComposing) {
+    const msg = chatInput.value.trim();
+    if (msg !== "") {
+      socket.emit("chatMessage", { id: socket.id, message: msg });
+      chatInput.value = "";
+      chatInput.blur();
+    }
+  }
+})
+
+  // ✅ 화면 클릭 → 플레이어 이동 (클릭 가상 목표)
+  this.input.on("pointerdown", (pointer) => {
+    if (chatActive) return; // 채팅중엔 이동X
+
+    this.physics.moveTo(player, pointer.worldX, pointer.worldY, 200);
+  });
+
+  this.add.image(config.width / 2, config.height / 2, "room")
+    .setOrigin(0.5)
+    .setDisplaySize(config.width, config.height);
+
+  player = this.physics.add.sprite(config.width / 2, config.height / 2, "avatar")
+    .setScale(2)
+    .setCollideWorldBounds(true);
+
 
   this.add.image(config.width / 2, config.height / 2, "room")
     .setOrigin(0.5)
@@ -55,9 +133,35 @@ function create() {
   cursors = this.input.keyboard.createCursorKeys();
   wasd = this.input.keyboard.addKeys("W,A,S,D");
   this.jumpKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+
+  // ✅ 서버에서 채팅 받기 → 말풍선 표시
+  socket.on("chatMessage", (text) => {
+  showChatBubble(text);
+});
+}
+
+function showChatBubble(message) {
+  const bubble = document.getElementById("chatBubble");
+  bubble.innerText = message;
+  bubble.style.display = "block";
+
+  setTimeout(() => { bubble.style.display = "none"; }, 3000);
 }
 
 function update() {
+  // ✅ 말풍선 위치 정확하게 플레이어 머리 위에 고정
+  const bubble = document.getElementById("chatBubble");
+if (bubble.style.display !== "none") {
+  const cam = this.cameras.main;
+  const screenX = player.x - cam.worldView.x;
+  const screenY = player.y - cam.worldView.y - 40; // 머리 위
+  bubble.style.left = `${screenX}px`;
+  bubble.style.top = `${screenY}px`;
+}
+
+  // ✅ 채팅중 이동 금지
+  if (chatActive) return;
+
   const speed = 120;
   player.setVelocity(0);
 
