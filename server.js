@@ -12,8 +12,11 @@ let players = {};
 io.on("connection", (socket) => {
     players[socket.id] = { id: socket.id, x: 200, y: 200 };
 
-    socket.emit("currentPlayers", players);
-    socket.broadcast.emit("newPlayer", players[socket.id]);
+    // ✅ 플레이어 준비되면 currentPlayers 전달
+    socket.on("ready", () => {
+        socket.emit("currentPlayers", players);
+        socket.broadcast.emit("newPlayer", players[socket.id]);
+    });
 
     socket.on("move", (pos) => {
         players[socket.id].x = pos.x;
@@ -23,7 +26,7 @@ io.on("connection", (socket) => {
 
     // ✅ 추가: 채팅 메시지 처리
     socket.on("chatMessage", (data) => {
-        io.emit("chatMessage", data.message);
+        io.emit("chatMessage", { id: socket.id, message: data.message });
     });
 
     socket.on("disconnect", () => {

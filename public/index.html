@@ -21,108 +21,111 @@
   }
 
   #chatWrap {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: "Noto Sans KR", sans-serif;
+    font-size: 16px;
+    background: rgba(255,255,255,0.8);
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid #aaa;
+  }
+
+  #chatInput {
+    width: 260px;
+    padding: 6px 10px;
+    font-size: 16px;
+    border: none;
+    outline: none;
+    background: transparent;
+  }
+
+  .chatBubbleCommon {
   position: absolute;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  background: white;
+  border: 2px solid black;
+  border-radius: 12px;
+  padding: 6px 10px;
+  white-space: nowrap;
+  pointer-events: none;
   font-family: "Noto Sans KR", sans-serif;
-  font-size: 16px;
-  background: rgba(255,255,255,0.8);
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 1px solid #aaa;
 }
 
-#chatInput {
-  width: 260px;
-  padding: 6px 10px;
-  font-size: 16px;
-  border: none;
-  outline: none;
-  background: transparent;
-}
-
-#chatInput:focus {
-  outline: 2px solid #4A90E2;
-  border-radius: 6px;
-  background: #fff;
-}
-
-#chatBubble {
+/* ✅ 말풍선 꼬리 왼쪽으로 이동 */
+.chatBubbleCommon::before,
+.chatBubbleCommon::after {
+  content: "";
   position: absolute;
-  display:none;
-  background:white;
-  border:2px solid black;
-  border-radius:10px;
-  padding:6px 10px;
-  font-family:"Noto Sans KR", sans-serif;
-  white-space:nowrap;
-  pointer-events:none;
+  bottom: -16px; /* 말풍선 기준 아래쪽 */
+  left: 12px;    /* ⬅⬅ 여기! 꼬리 위치 왼쪽으로 */
+  width: 0;
+  height: 0;
+}
+
+/* 바깥 테두리 (검정 색상) */
+.chatBubbleCommon::before {
+  border-width: 8px;
+  border-style: solid;
+  border-color: black transparent transparent transparent;
+}
+
+/* 안쪽 흰색 꼬리 */
+.chatBubbleCommon::after {
+  bottom: -13px;
+  border-width: 7px;
+  border-style: solid;
+  border-color: white transparent transparent transparent;
 }
 </style>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400&display=swap" rel="stylesheet">
 </head>
+
 <body>
 <div id="chatWrap">
   <span>채팅 :</span>
   <input id="chatInput" type="text" placeholder="메시지를 입력하세요">
 </div>
-<div id="chatBubble"
-style="
-       position:absolute;
-       display:none;
-       padding:6px 10px;
-       background:#ffffff;
-       border:2px solid #000000;
-       border-radius:10px;
-       font-size:16px;
-       font-family:'Noto Sans KR', sans-serif;
-       pointer-events:none;
-       white-space:nowrap;
-       transform:translate(-50%, -100%);
-     ">
-     </div>
+<div id="chatBubble" class="chatBubbleCommon"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/phaser@3.70.0/dist/phaser.js"></script>
 <script type="module">
 import io from "https://cdn.socket.io/4.7.5/socket.io.esm.min.js";
 const socket = io("http://localhost:3000");
 
+let sceneRef = null;
+let otherPlayers = {};
+let player, cursors, wasd;
+let chatActive = false;
+let targetX = null, targetY = null;
+let isComposing = false;
+
+/* ✅ Phaser config */
 const config = {
   type: Phaser.AUTO,
   width: 600,
   height: 800,
   pixelArt: true,
-  physics: { default: "arcade", arcade: { gravity: { y: 0 }, debug: false }},
+  physics: { default: "arcade", arcade: { gravity: { y: 0 }}},
   scene: { preload, create, update }
 };
-
-let player, cursors, wasd;
-let chatActive = false; 
-let otherPlayers = {};
-
 new Phaser.Game(config);
 
 function preload() {
   this.load.image("room", "assets/room.png");
-  this.load.spritesheet("avatar", "assets/avatar.png", {
-    frameWidth: 24,
-    frameHeight: 32
-  });
+  this.load.spritesheet("avatar", "assets/avatar.png", { frameWidth: 24, frameHeight: 32 });
 }
 
 function create() {
-  // ✅ 채팅 입력 이벤트
+  sceneRef = this;
+
   const chatInput = document.getElementById("chatInput");
   chatInput.addEventListener("focus", () => chatActive = true);
   chatInput.addEventListener("blur", () => chatActive = false);
-
-  let isComposing = false;
-
-chatInput.addEventListener("compositionstart", () => {
+  chatInput.addEventListener("compositionstart", () => {
   isComposing = true;
 });
 
@@ -131,147 +134,184 @@ chatInput.addEventListener("compositionend", () => {
 });
 
 chatInput.addEventListener("keydown", (e) => {
-  e.stopPropagation(); // 🌟 키가 phaser로 안 넘어가게 하는 핵심
-});
+  e.stopPropagation(); // Phaser로 키 이벤트 전달 막기
+  
+  // ✅ 한글 조합 중이면 Enter 무시
+  if (isComposing) return;
 
-chatInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !isComposing) {
+  // ✅ Enter 키로 메시지 전송
+  if (e.key === "Enter") {
     const msg = chatInput.value.trim();
     if (msg !== "") {
       socket.emit("chatMessage", { id: socket.id, message: msg });
-      chatInput.value = "";
-      chatInput.blur();
     }
+    chatInput.value = "";
+    chatInput.blur();
   }
-})
+});
 
-  // ✅ 화면 클릭 → 플레이어 이동 (클릭 가상 목표)
   this.input.on("pointerdown", (pointer) => {
-    if (chatActive) return; // 채팅중엔 이동X
-
-    this.physics.moveTo(player, pointer.worldX, pointer.worldY, 200);
+    if (!chatActive) {
+      targetX = pointer.worldX;
+      targetY = pointer.worldY;
+    }
   });
 
-  this.add.image(config.width / 2, config.height / 2, "room")
-    .setOrigin(0.5)
-    .setDisplaySize(config.width, config.height);
-
-  player = this.physics.add.sprite(config.width / 2, config.height / 2, "avatar")
-    .setScale(2)
-    .setCollideWorldBounds(true);
-
-
-  // ✅ 기본 상태값
-  player.setFrame(0);
-  player.baseY = player.y;
-  player.isJumping = false;
-  player.jumpTime = 0;
+  this.add.image(config.width/2, config.height/2, "room").setDisplaySize(config.width, config.height);
+  player = this.physics.add.sprite(config.width/2, config.height/2, "avatar").setScale(2);
 
   cursors = this.input.keyboard.createCursorKeys();
   wasd = this.input.keyboard.addKeys("W,A,S,D");
   this.jumpKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
 
-  // ✅ 서버에서 채팅 받기 → 말풍선 표시
-  socket.on("chatMessage", (text) => {
-  showChatBubble(text);
-});
+  socket.emit("ready");
+}
 
-// 현재 접속 중인 플레이어 목록 받기
+/* ✅ 소켓 리스너는 create() 밖에서 먼저 등록해야 함 */
 socket.on("currentPlayers", (players) => {
+  if (!sceneRef) return;
   Object.values(players).forEach(p => {
-    if (p.id !== socket.id) {
-      addOtherPlayer(this, p);
-    }
+    if (p.id !== socket.id) addOtherPlayer(sceneRef, p);
   });
 });
 
-// 새 플레이어 입장
 socket.on("newPlayer", (playerInfo) => {
-  addOtherPlayer(this, playerInfo);
+  if (!sceneRef) return;
+  addOtherPlayer(sceneRef, playerInfo);
 });
 
-// 플레이어 좌표 이동
 socket.on("playerMoved", (playerInfo) => {
   if (otherPlayers[playerInfo.id]) {
     otherPlayers[playerInfo.id].x = playerInfo.x;
     otherPlayers[playerInfo.id].y = playerInfo.y;
   }
 });
-}
+
+socket.on("chatMessage", (data) => {
+  showChatBubble(data.id, data.message);
+});
+
+socket.on("disconnectPlayer", (id) => {
+  if (otherPlayers[id]) {
+    otherPlayers[id].destroy();
+    delete otherPlayers[id];
+  }
+});
 
 function addOtherPlayer(scene, info) {
-  const other = scene.physics.add.sprite(info.x, info.y, "avatar")
-    .setScale(2)
-    .setAlpha(0.85); // 다른 유저 구분용 색상
-  otherPlayers[info.id] = other;
+  otherPlayers[info.id] = scene.physics.add.sprite(info.x, info.y, "avatar").setScale(2).setAlpha(0.85);
 }
 
-function showChatBubble(message) {
-  const bubble = document.getElementById("chatBubble");
+function showChatBubble(id, message) {
+  let target = (id === socket.id ? player : otherPlayers[id]);
+  if (!target) return;
+
+  let bubble;
+
+  // ✅ 내 말풍선
+  if (id === socket.id) {
+    bubble = document.getElementById("chatBubble");
+  } 
+  // ✅ 다른 사람 말풍선 (없으면 생성)
+  else {
+    if (!target.bubble) {
+      target.bubble = document.createElement("div");
+      target.bubble.className = "chatBubbleCommon";
+      target.bubble.style.position = "absolute";
+      target.bubble.style.background = "white";
+      target.bubble.style.border = "2px solid black";
+      target.bubble.style.padding = "6px 10px";
+      target.bubble.style.borderRadius = "10px";
+      target.bubble.style.whiteSpace = "nowrap";
+      target.bubble.style.pointerEvents = "none";
+      document.body.appendChild(target.bubble);
+    }
+    bubble = target.bubble;
+  }
+
   bubble.innerText = message;
   bubble.style.display = "block";
 
-  setTimeout(() => { bubble.style.display = "none"; }, 3000);
+  // 3초 후 자동 사라짐
+  clearTimeout(target.hideTimer);
+  target.hideTimer = setTimeout(() => bubble.style.display = "none", 3000);
 }
 
 function update() {
-  // ✅ 말풍선 위치 정확하게 플레이어 머리 위에 고정
+  // ✅ 내 말풍선
   const bubble = document.getElementById("chatBubble");
-if (bubble.style.display !== "none") {
-  const cam = this.cameras.main;
-  const screenX = player.x - cam.worldView.x;
-  const screenY = player.y - cam.worldView.y - 40; // 머리 위
-  bubble.style.left = `${screenX}px`;
-  bubble.style.top = `${screenY}px`;
-}
+  if (bubble.style.display !== "none") {
+    const cam = this.cameras.main;
+    bubble.style.left = `${player.x - cam.worldView.x}px`;
+    bubble.style.top = `${player.y - cam.worldView.y - 70}px`;
+  }
 
-  // ✅ 채팅중 이동 금지
-  if (chatActive) return;
+  // ✅ 다른 사람 말풍선
+  for (let id in otherPlayers) {
+    const p = otherPlayers[id];
+    if (p.bubble && p.bubble.style.display !== "none") {
+      const cam = this.cameras.main;
+      p.bubble.style.left = `${p.x - cam.worldView.x}px`;
+      p.bubble.style.top = `${p.y - cam.worldView.y - 70}px`;
+    }
+  }
 
   const speed = 120;
   player.setVelocity(0);
 
-  // ✅ 이동
-  if (cursors.left.isDown || wasd.A.isDown) { player.setVelocityX(-speed); player.setFrame(1); }
-  else if (cursors.right.isDown || wasd.D.isDown) { player.setVelocityX(speed); player.setFrame(2); }
-  else if (cursors.up.isDown || wasd.W.isDown) { player.setVelocityY(-speed); player.setFrame(3); }
-  else if (cursors.down.isDown || wasd.S.isDown) { player.setVelocityY(speed); player.setFrame(0); }
-  else { player.setFrame(0); }
+  // ✅ 이동 + 방향 프레임 (채팅 중에는 이동만 막고 프레임은 유지)
+if (!chatActive) {
 
-  // ✅ 점프 시작
+  if (cursors.left.isDown || wasd.A.isDown) { 
+    player.setVelocityX(-speed); 
+    player.setFrame(1); // 왼쪽
+  }
+  else if (cursors.right.isDown || wasd.D.isDown) { 
+    player.setVelocityX(speed); 
+    player.setFrame(2); // 오른쪽
+  }
+  else if (cursors.up.isDown || wasd.W.isDown) { 
+    player.setVelocityY(-speed); 
+    player.setFrame(3); // 뒤쪽
+  }
+  else if (cursors.down.isDown || wasd.S.isDown) { 
+    player.setVelocityY(speed); 
+    player.setFrame(0); // 앞쪽
+  }
+  else {
+    player.setFrame(0); // 멈춰있을 때 기본 프레임
+  }
+}
+
+  // ✅ 점프는 항상 작동
   if (Phaser.Input.Keyboard.JustDown(this.jumpKey) && !player.isJumping) {
     player.isJumping = true;
     player.jumpTime = 0;
   }
 
-  // ✅ 제자리 기준값 갱신 (점프 중 제외)
   if (!player.isJumping) {
     player.baseY = player.y;
   }
 
-  // ✅ 점프 계산 (sin 곡선)
   if (player.isJumping) {
-    player.jumpTime += 0.12; // 점프 속도 조절 가능
-    const jumpHeight = 10;   // 점프 높이
-
+    player.jumpTime += 0.12;
+    const jumpHeight = 10;
     player.y = player.baseY - Math.sin(player.jumpTime) * jumpHeight;
-
-    // 점프 종료 시 원위치
     if (player.jumpTime >= Math.PI) {
       player.isJumping = false;
       player.y = player.baseY;
     }
   }
 
-  socket.emit("move", { x: player.x, y: player.y });
-  socket.on("disconnectPlayer", (id) => {
-  if (otherPlayers[id]) {
-    otherPlayers[id].destroy();
-    delete otherPlayers[id];
+  // ✅ 마우스 이동
+  if (!chatActive && targetX !== null && targetY !== null) {
+    const d = Phaser.Math.Distance.Between(player.x, player.y, targetX, targetY);
+    if (d > 3) this.physics.moveTo(player, targetX, targetY, 200);
+    else targetX = targetY = null;
   }
-});
+
+  socket.emit("move", { x: player.x, y: player.y });
 }
 </script>
-
 </body>
 </html>
