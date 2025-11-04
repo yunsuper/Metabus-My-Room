@@ -20,16 +20,56 @@
     display: none;
   }
 
-  #chatInput {
-    position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
-    width:60%; padding:8px 12px; font-size:16px;
-    border-radius:8px; border:1px solid #aaa;
-  }
+  #chatWrap {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: "Noto Sans KR", sans-serif;
+  font-size: 16px;
+  background: rgba(255,255,255,0.8);
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid #aaa;
+}
+
+#chatInput {
+  width: 260px;
+  padding: 6px 10px;
+  font-size: 16px;
+  border: none;
+  outline: none;
+  background: transparent;
+}
+
+#chatInput:focus {
+  outline: 2px solid #4A90E2;
+  border-radius: 6px;
+  background: #fff;
+}
+
+#chatBubble {
+  position: absolute;
+  display:none;
+  background:white;
+  border:2px solid black;
+  border-radius:10px;
+  padding:6px 10px;
+  font-family:"Noto Sans KR", sans-serif;
+  white-space:nowrap;
+  pointer-events:none;
+}
 </style>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400&display=swap" rel="stylesheet">
 </head>
 <body>
-<input id="chatInput" type="text" placeholder="채팅 입력">
+<div id="chatWrap">
+  <span>채팅 :</span>
+  <input id="chatInput" type="text" placeholder="메시지를 입력하세요">
+</div>
 <div id="chatBubble"
 style="
        position:absolute;
@@ -90,6 +130,10 @@ chatInput.addEventListener("compositionend", () => {
 });
 
 chatInput.addEventListener("keydown", (e) => {
+  e.stopPropagation(); // 🌟 키가 phaser로 안 넘어가게 하는 핵심
+});
+
+chatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !isComposing) {
     const msg = chatInput.value.trim();
     if (msg !== "") {
@@ -115,14 +159,6 @@ chatInput.addEventListener("keydown", (e) => {
     .setScale(2)
     .setCollideWorldBounds(true);
 
-
-  this.add.image(config.width / 2, config.height / 2, "room")
-    .setOrigin(0.5)
-    .setDisplaySize(config.width, config.height);
-
-  player = this.physics.add.sprite(config.width / 2, config.height / 2, "avatar");
-  player.setScale(2);
-  player.setCollideWorldBounds(true);
 
   // ✅ 기본 상태값
   player.setFrame(0);
