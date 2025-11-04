@@ -102,6 +102,7 @@ const config = {
 
 let player, cursors, wasd;
 let chatActive = false; 
+let otherPlayers = {};
 
 new Phaser.Game(config);
 
@@ -174,6 +175,35 @@ chatInput.addEventListener("keydown", (e) => {
   socket.on("chatMessage", (text) => {
   showChatBubble(text);
 });
+
+// 현재 접속 중인 플레이어 목록 받기
+socket.on("currentPlayers", (players) => {
+  Object.values(players).forEach(p => {
+    if (p.id !== socket.id) {
+      addOtherPlayer(this, p);
+    }
+  });
+});
+
+// 새 플레이어 입장
+socket.on("newPlayer", (playerInfo) => {
+  addOtherPlayer(this, playerInfo);
+});
+
+// 플레이어 좌표 이동
+socket.on("playerMoved", (playerInfo) => {
+  if (otherPlayers[playerInfo.id]) {
+    otherPlayers[playerInfo.id].x = playerInfo.x;
+    otherPlayers[playerInfo.id].y = playerInfo.y;
+  }
+});
+}
+
+function addOtherPlayer(scene, info) {
+  const other = scene.physics.add.sprite(info.x, info.y, "avatar")
+    .setScale(2)
+    .setAlpha(0.85); // 다른 유저 구분용 색상
+  otherPlayers[info.id] = other;
 }
 
 function showChatBubble(message) {
@@ -234,6 +264,12 @@ if (bubble.style.display !== "none") {
   }
 
   socket.emit("move", { x: player.x, y: player.y });
+  socket.on("disconnectPlayer", (id) => {
+  if (otherPlayers[id]) {
+    otherPlayers[id].destroy();
+    delete otherPlayers[id];
+  }
+});
 }
 </script>
 
